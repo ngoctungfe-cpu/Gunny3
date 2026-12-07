@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <appSettings>
+    <!-- ĐỔI mật khẩu admin trước khi mở ra Internet -->
+    <add key="AdminUser" value="admin" />
+    <add key="AdminPass" value="admin@123" />
+    <!-- Kết nối DB (cùng DB với game) -->
+    <add key="conString" value="Data Source=127.0.0.1,1434;Initial Catalog=Db_Tank;Persist Security Info=True;User ID=sa;Password=CHANGE_ME;Enlist=false" />
+    <!-- WCF của Center server (kick, báo thư, thông báo, reload) -->
+    <add key="CenterWcf" value="net.tcp://127.0.0.1:2009/" />
+    <!-- Link trang đăng nhập game (Tank.Flash) hiển thị sau khi đăng ký -->
+    <add key="PlayUrl" value="http://127.0.0.1:8080/gunny/" />
+    <!-- Tiền thưởng khi đăng ký qua trang register (cộng thêm vào NewPlayer* trong Server_Config) -->
+    <add key="RegisterBonusMoney" value="0" />
+  </appSettings>
+  <system.web>
+    <compilation debug="false" targetFramework="4.0">
+      <assemblies>
+        <add assembly="System.ServiceModel, Version=4.0.0.0, Culture=neutral, PublicKeyToken=B77A5C561934E089" />
+        <add assembly="System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31BF3856AD364E35" />
+        <add assembly="System.Runtime.Serialization, Version=4.0.0.0, Culture=neutral, PublicKeyToken=B77A5C561934E089" />
+      </assemblies>
+    </compilation>
+    <sessionState mode="InProc" timeout="120" />
+    <globalization requestEncoding="utf-8" responseEncoding="utf-8" />
+    <customErrors mode="RemoteOnly" />
+  </system.web>
+  <system.webServer>
+    <defaultDocument>
+      <files><clear /><add value="index.html" /></files>
+    </defaultDocument>
+  </system.webServer>
+</configuration>

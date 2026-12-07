@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quản trị máy chủ</title>
+<style>
+:root{--bg:#0f1420;--panel:#171e2e;--line:#273149;--text:#e6e9f0;--mut:#8b95ad;--acc:#f0a73a;--ok:#4cc38a;--bad:#e5534b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel)}
+header b{color:var(--acc);font-size:16px}nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mut);padding:7px 11px;border-radius:6px;cursor:pointer;font:inherit}
+nav button.on,nav button:hover{background:#222b40;color:var(--text)}
+main{padding:18px;max-width:1400px;margin:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#1c2438;border-radius:8px;padding:10px}.stat .n{font-size:22px;font-weight:600}.stat .l{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mut);font-weight:500}tr:hover td{background:#1b2336}
+input,select,textarea{background:#0f1525;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:6px 8px;font:inherit}
+textarea{width:100%;min-height:70px}
+button.b{background:var(--acc);color:#1a1205;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:600}
+button.g{background:#26304a;color:var(--text)}button.r{background:var(--bad);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--mut)}label.f input{min-width:110px}
+.mut{color:var(--mut)}.tag{padding:1px 7px;border-radius:9px;font-size:12px}.on1{background:#173d2b;color:var(--ok)}.off{background:#3b1d1f;color:var(--bad)}
+#toast{position:fixed;right:16px;bottom:16px;padding:10px 14px;border-radius:8px;display:none;max-width:420px}
+.scroll{overflow:auto;max-height:520px}
+#login{max-width:340px;margin:12vh auto}
+h3{margin:0 0 10px;font-size:15px}
+</style>
+</head>
+<body>
+<div id="login" class="card" style="display:none">
+  <h3>Đăng nhập quản trị</h3>
+  <div class="row"><input id="lu" placeholder="Tài khoản" style="flex:1"></div>
+  <div class="row"><input id="lp" type="password" placeholder="Mật khẩu" style="flex:1"></div>
+  <div class="row"><button class="b" onclick="doLogin()">Đăng nhập</button></div>
+</div>
+<div id="app" style="display:none">
+<header><b>GM Panel</b><nav id="nav"></nav><span style="flex:1"></span><a class="mut" href="register.html" target="_blank">Trang đăng ký</a><button class="b g" onclick="api('logout').then(()=>location.reload())">Thoát</button></header>
+<main id="view"></main>
+</div>
+<div id="toast"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=v=>v==null?'':String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(msg,ok){const t=$('#toast');t.textContent=msg;t.style.background=ok?'#173d2b':'#4a1f22';t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',3500)}
+async function api(action,params){const fd=new URLSearchParams(Object.assign({action},params||{}));
+  const r=await fetch('api.ashx',{method:'POST',body:fd,credentials:'same-origin'});const j=await r.json();
+  if(!j.ok){toast(j.error||'Lỗi');throw new Error(j.error)}return j.data}
+function form(sel){const o={};document.querySelectorAll(sel+' [name]').forEach(e=>o[e.name]=e.type==='checkbox'?(e.checked?1:0):e.value);return o}
+function table(rows,cols,actions){if(!rows||!rows.length)return '<p class="mut">Không có dữ liệu</p>';cols=cols||Object.keys(rows[0]);
+  return '<div class="scroll"><table><tr>'+cols.map(c=>'<th>'+esc(c)+'</th>').join('')+(actions?'<th></th>':'')+'</tr>'+rows.map((r,i)=>'<tr>'+cols.map(c=>'<td>'+fmt(c,r[c])+'</td>').join('')+(actions?'<td>'+actions(r,i)+'</td>':'')+'</tr>').join('')+'</table></div>'}
+function fmt(c,v){if(c==='State')return v?'<span class="tag on1">online</span>':'<span class="mut">offline</span>';if(c==='IsExist')return v?'':'<span class="tag off">khóa</span>';if(typeof v==='boolean')return v?'✔':'';if(typeof v==='number')return /(ID|Place|Type|Port)$/.test(c)?v:v.toLocaleString('vi-VN');return esc(v)}
+const pages={dash:'Tổng quan',players:'Người chơi',send:'Gửi quà',items:'Vật phẩm',shop:'Cửa hàng',codes:'Giftcode',config:'Cấu hình',servers:'Server',tools:'Công cụ'};
+function nav(p){$('#nav').innerHTML=Object.entries(pages).map(([k,v])=>`<button class="${k===p?'on':''}" onclick="go('${k}')">${v}</button>`).join('');location.hash=p}
+function go(p){nav(p);$('#view').innerHTML='<p class="mut">Đang tải…</p>';(views[p]||views.dash)().catch(e=>{$('#view').innerHTML='<p class="mut">'+esc(e.message)+'</p>'})}
+
+const views={
+async dash(){const d=await api('stats');
+  $('#view').innerHTML=`<div class="card"><div class="grid">${[['accounts','Tài khoản'],['characters','Nhân vật'],['online','Đang online'],['newToday','Đăng ký hôm nay'],['loginToday','Đăng nhập hôm nay'],['banned','Bị khóa'],['templates','Mẫu vật phẩm'],['shop','Mặt hàng shop']].map(([k,l])=>`<div class="stat"><div class="n">${fmt('',d[k])}</div><div class="l">${l}</div></div>`).join('')}</div></div>
+  <div class="card"><h3>Server</h3>${table(d.servers)}</div><div class="card"><h3>Top 10 kinh nghiệm</h3>${table(d.top)}</div>`},
+
+async players(q){q=q||'';const rows=await api('players',{q});
+  $('#view').innerHTML=`<div class="card"><div class="row"><input id="pq" placeholder="ID / tài khoản / tên nhân vật" value="${esc(q)}" style="width:280px" onkeydown="if(event.key==='Enter')views.players(this.value)"><button class="b" onclick="views.players($('#pq').value)">Tìm</button><button class="b g" onclick="newAccount()">+ Tạo tài khoản</button></div>
+  ${table(rows,['UserID','UserName','NickName','Grade','GP','Gold','Money','GiftToken','State','IsExist','LastDate','ActiveIP'],r=>`<button class="b g" onclick="player(${r.UserID})">Chi tiết</button>`)}</div><div id="pd"></div>`},
+
+async send(){$('#view').innerHTML=`<div class="card" id="si"><h3>Gửi vật phẩm qua thư</h3>
+  <div class="row"><label class="f">Người nhận (ID/tên, cách nhau dấu phẩy)<input name="to" style="width:320px"></label><label class="f">Gửi tất cả<input type="checkbox" name="all"></label></div>
+  <div class="row"><label class="f">TemplateID<input name="templateId" type="number"></label><label class="f">Số lượng<input name="count" type="number" value="1"></label><label class="f">Hạn (ngày, 0=vĩnh viễn)<input name="validDate" type="number" value="0"></label><label class="f">Cường hóa<input name="strengthen" type="number" value="0"></label>
+  <label class="f">+Công<input name="attack" type="number" value="0"></label><label class="f">+Thủ<input name="defence" type="number" value="0"></label><label class="f">+Nhanh<input name="agility" type="number" value="0"></label><label class="f">+May<input name="luck" type="number" value="0"></label></div>
+  <div class="row"><label class="f">Tiêu đề<input name="title" value="Quà từ Admin" style="width:320px"></label></div><textarea name="content" placeholder="Nội dung thư"></textarea>
+  <div class="row"><button class="b" onclick="api('send_item',form('#si')).then(n=>toast('Đã gửi cho '+n+' người',1))">Gửi vật phẩm</button><span class="mut">Tra TemplateID ở tab Vật phẩm</span></div></div>
+  <div class="card" id="sm"><h3>Gửi tiền qua thư</h3>
+  <div class="row"><label class="f">Người nhận<input name="to" style="width:320px"></label><label class="f">Gửi tất cả<input type="checkbox" name="all"></label><label class="f">Vàng<input name="gold" type="number" value="0"></label><label class="f">Xu<input name="money" type="number" value="0"></label><label class="f">Lễ kim<input name="gifttoken" type="number" value="0"></label></div>
+  <div class="row"><label class="f">Tiêu đề<input name="title" value="Quà từ Admin" style="width:320px"></label></div><textarea name="content"></textarea>
+  <div class="row"><button class="b" onclick="api('send_money',form('#sm')).then(n=>toast('Đã gửi cho '+n+' người',1))">Gửi tiền</button></div></div>
+  <div class="card" id="nt"><h3>Thông báo toàn server</h3><div class="row"><input name="msg" style="flex:1"><button class="b" onclick="api('notice',form('#nt')).then(r=>toast(r?'Đã phát':'Center không phản hồi',r))">Phát</button></div></div>
+  <div class="card"><h3>Thư gần đây</h3>${table(await api('mails'))}</div>`},
+
+async items(q,cat){q=q||'';cat=cat||0;const rows=await api('templates',{q,cat});window._tpl=rows;
+  $('#view').innerHTML=`<div class="card"><div class="row"><input id="tq" placeholder="ID / tên" value="${esc(q)}" onkeydown="if(event.key==='Enter')views.items(this.value,$('#tc').value)">
+  <select id="tc">${[[0,'Tất cả'],[1,'Mũ'],[2,'Kính'],[3,'Tóc'],[4,'Mắt'],[5,'Áo'],[6,'Mặt'],[7,'Vũ khí'],[8,'Vòng tay'],[9,'Nhẫn'],[10,'Đạo cụ chiến'],[11,'Nguyên liệu'],[12,'Vật phẩm NV'],[13,'Bộ đồ'],[14,'Dây chuyền'],[15,'Cánh'],[16,'Bong bóng'],[17,'Phó thủ']].map(([v,l])=>`<option value="${v}" ${v==cat?'selected':''}>${l}</option>`).join('')}</select>
+  <button class="b" onclick="views.items($('#tq').value,$('#tc').value)">Tìm</button><button class="b g" onclick="editTpl({TemplateID:'',CategoryID:cat||1})">+ Mẫu mới</button></div>
+  ${table(rows,['TemplateID','Name','CategoryID','NeedSex','NeedLevel','Attack','Defence','Agility','Luck','Property1','Property2','Property7'],(r,i)=>`<button class="b g" onclick="editTpl(_tpl[${i}])">Sửa</button>`)}</div><div id="te"></div>`},
+
+async shop(sid){sid=sid||0;const rows=await api('shop',{shopId:sid});window._shop=rows;
+  $('#view').innerHTML=`<div class="card"><div class="row"><label class="f">ShopID<input id="ss" type="number" value="${sid}"></label><button class="b" onclick="views.shop($('#ss').value)">Lọc</button><button class="b g" onclick="editShop({ID:0,ShopID:sid||1,AUnit:0,APrice1:-1,BUnit:0,BPrice1:0,CUnit:0,CPrice1:0})">+ Thêm hàng</button>
+  <span class="mut">Giá: Price=-1 xu, -2 lễ kim, -4 vàng; Value = số tiền; Unit = số ngày (0 = vĩnh viễn)</span></div>
+  ${table(rows,['ID','ShopID','TemplateID','Name','Sort','AUnit','APrice1','AValue1','BUnit','BPrice1','BValue1','CUnit','CPrice1','CValue1'],(r,i)=>`<button class="b g" onclick="editShop(_shop[${i}])">Sửa</button> <button class="b r" onclick="if(confirm('Xóa?'))api('shop_delete',{id:${r.ID}}).then(()=>views.shop(${sid}))">X</button>`)}</div><div id="se"></div>`},
+
+async codes(){const rows=await api('actives');
+  $('#view').innerHTML=`<div class="card"><h3>Sự kiện (Active)</h3>${table(rows,null,r=>`<button class="b g" onclick="codesOf(${r.ActiveID})">Xem mã</button>`)}
+  <div class="row" id="cg"><label class="f">ActiveID<input name="id" type="number" value="${rows[0]?rows[0].ActiveID:1}"></label><label class="f">Số lượng<input name="count" type="number" value="10"></label><label class="f">Tiền tố<input name="prefix" value="GM"></label>
+  <button class="b" onclick="api('codes_gen',form('#cg')).then(l=>{$('#cl').innerHTML='<textarea style=min-height:200px>'+l.join('\\n')+'</textarea>';toast('Đã tạo '+l.length+' mã',1)})">Tạo mã</button></div></div><div class="card" id="cl"></div>`},
+
+async config(){const rows=await api('config');
+  $('#view').innerHTML=`<div class="card"><h3>Server_Config</h3><p class="mut">Edition phải là 5498628. NewPlayerGold/Money/GiftToken = tiền khởi điểm. Sửa xong bấm "Reload" ở tab Công cụ hoặc khởi động lại server.</p>
+  ${table(rows,['Name','Value'],(r,i)=>`<button class="b g" onclick="cfgEdit(${i})">Sửa</button>`)}
+  <div class="row" id="cf"><input name="Name" placeholder="Tên"><input name="Value" placeholder="Giá trị" style="flex:1"><button class="b" onclick="api('config_save',form('#cf')).then(()=>{toast('Đã lưu',1);views.config()})">Lưu</button></div></div>`;window._cfg=rows},
+
+async servers(){const rows=await api('servers');window._srv=rows;
+  $('#view').innerHTML=`<div class="card"><h3>Danh sách server (client đọc qua ServerList.ashx)</h3>${table(rows,null,(r,i)=>`<button class="b g" onclick="srvEdit(${i})">Sửa</button>`)}</div><div id="sv"></div>`},
+
+async tools(){$('#view').innerHTML=`<div class="card"><h3>Reload dữ liệu game (không cần restart)</h3><div class="row">${['item','ball','map','mapserver','quest','fusion','rate','fight','dailyaward','server','language'].map(t=>`<button class="b g" onclick="api('reload',{type:'${t}'}).then(r=>toast('Reload ${t}: '+(r?'OK':'thất bại'),r))">${t}</button>`).join('')}</div>
+  <p class="mut">item = vật phẩm + shop. Client Flash cache XML: sau khi sửa vật phẩm/shop cần xóa file XML cũ trong thư mục Tank.Request (hoặc gọi lại các .ashx tạo XML).</p></div>
+  <div class="card" id="q"><h3>Truy vấn SELECT</h3><textarea name="sql">SELECT TOP 20 * FROM dbo.Sys_Users_Detail ORDER BY UserID DESC</textarea><div class="row"><button class="b" onclick="api('sql',form('#q')).then(r=>$('#qr').innerHTML=table(r))">Chạy</button></div><div id="qr"></div></div>`}
+};
+
+async function player(id){const d=await api('player',{id});const u=d.info;
+  $('#pd').innerHTML=`<div class="card" id="pe"><h3>#${u.UserID} ${esc(u.NickName)} <span class="mut">(${esc(u.UserName)})</span> ${fmt('State',u.State)} ${fmt('IsExist',u.IsExist)}</h3>
+  <input type="hidden" name="id" value="${u.UserID}"><div class="row">${['NickName','Grade','GP','Gold','Money','GiftToken','VIPLevel'].map(k=>`<label class="f">${k}<input name="${k}" value="${esc(u[k])}"></label>`).join('')}<label class="f">Mật khẩu mới<input name="NewPassword" placeholder="(để trống = giữ)"></label></div>
+  <div class="row"><button class="b" onclick="api('player_save',form('#pe')).then(()=>{toast('Đã lưu',1);player(${u.UserID})})">Lưu</button>
+  <button class="b g" onclick="api('kick',{id:${u.UserID}}).then(r=>{toast(r?'Đã kick':'Center không phản hồi (đã đặt offline)',r);player(${u.UserID})})">Kick</button>
+  ${u.IsExist?`<button class="b r" onclick="const r=prompt('Lý do khóa?','Vi phạm');if(r!=null)api('ban',{id:${u.UserID},reason:r,days:prompt('Số ngày',3650)}).then(()=>player(${u.UserID}))">Khóa</button>`:`<button class="b g" onclick="api('unban',{id:${u.UserID}}).then(()=>player(${u.UserID}))">Mở khóa</button>`}
+  <span class="mut">Lý do khóa: ${esc(u.ForbidReason)} · hạn ${esc(u.ForbidDate)}</span></div>
+  <h3 style="margin-top:12px">Túi đồ (BagType 0: trang bị/túi chính, Place 0-30 = đang mặc)</h3>${table(d.items,null,r=>`<button class="b r" onclick="if(confirm('Xóa vật phẩm?'))api('item_delete',{id:${r.ItemID}}).then(()=>player(${u.UserID}))">X</button>`)}</div>`;
+  $('#pd').scrollIntoView({behavior:'smooth'})}
+
+function newAccount(){$('#pd').innerHTML=`<div class="card" id="na"><h3>Tạo tài khoản</h3><div class="row"><label class="f">Tài khoản<input name="user"></label><label class="f">Mật khẩu<input name="pass"></label><label class="f">Tên nhân vật<input name="nick"></label>
+  <label class="f">Giới tính<select name="sex"><option value="1">Nam</option><option value="0">Nữ</option></select></label><label class="f">+Xu<input name="money" value="0"></label><label class="f">+Vàng<input name="gold" value="0"></label><label class="f">+Lễ kim<input name="gifttoken" value="0"></label></div>
+  <button class="b" onclick="api('create_account',form('#na')).then(()=>{toast('Đã tạo',1);views.players()})">Tạo</button></div>`}
+
+const TF=['TemplateID','Name','CategoryID','NeedSex','NeedLevel','Quality','Attack','Defence','Agility','Luck','Property1','Property2','Property3','Property4','Property5','Property6','Property7','Property8','MaxCount','Pic'];
+function editTpl(t){$('#te').innerHTML=`<div class="card" id="tf"><h3>${t.TemplateID?'Sửa mẫu #'+t.TemplateID:'Mẫu mới'}</h3><div class="row">${TF.map(k=>`<label class="f">${k}<input name="${k}" value="${esc(t[k]==null?0:t[k])}"></label>`).join('')}
+  <label class="f">Cường hóa<input type="checkbox" name="CanStrengthen" ${t.CanStrengthen?'checked':''}></label><label class="f">Hợp thành<input type="checkbox" name="CanCompose" ${t.CanCompose?'checked':''}></label></div>
+  <textarea name="Description">${esc(t.Description)}</textarea><p class="mut">Vũ khí: Property7 = công cơ bản. Mũ/áo: Property7 = thủ cơ bản. Đạo cụ: Property1 = loại phép, Property4 = năng lượng. NeedSex: 0 chung, 1 nam, 2 nữ.</p>
+  <button class="b" onclick="api('template_save',form('#tf')).then(r=>{toast('Đã lưu ('+r+'). Nhớ reload item',1);views.items($('#tq').value,$('#tc').value)})">Lưu</button></div>`;$('#te').scrollIntoView({behavior:'smooth'})}
+
+const SF=['ID','ShopID','TemplateID','Sort','IsVouch','Label','AUnit','APrice1','AValue1','BUnit','BPrice1','BValue1','CUnit','CPrice1','CValue1','LimitCount'];
+function editShop(s){$('#se').innerHTML=`<div class="card" id="sf"><h3>${s.ID?'Sửa hàng #'+s.ID:'Thêm hàng'}</h3><div class="row">${SF.map(k=>`<label class="f">${k}<input name="${k}" value="${esc(s[k]==null?0:s[k])}" ${k==='ID'?'readonly':''}></label>`).join('')}</div>
+  <button class="b" onclick="api('shop_save',form('#sf')).then(()=>{toast('Đã lưu. Nhớ reload item',1);views.shop($('#ss').value)})">Lưu</button></div>`;$('#se').scrollIntoView({behavior:'smooth'})}
+
+function cfgEdit(i){const r=_cfg[i];document.querySelector('#cf [name=Name]').value=r.Name;document.querySelector('#cf [name=Value]').value=r.Value}
+function srvEdit(i){const s=_srv[i];$('#sv').innerHTML=`<div class="card" id="sf2"><div class="row">${['ID','Name','IP','Port','State','Total','Room','MustLevel','LowestLevel','Remark'].map(k=>`<label class="f">${k}<input name="${k}" value="${esc(s[k])}" ${k==='ID'?'readonly':''}></label>`).join('')}</div>
+  <p class="mut">IP phải là IP mà máy người chơi kết nối được (IP LAN/public), không để 127.0.0.1 nếu chơi từ máy khác.</p><button class="b" onclick="api('server_save',form('#sf2')).then(()=>{toast('Đã lưu',1);views.servers()})">Lưu</button></div>`}
+async function codesOf(id){$('#cl').innerHTML=table(await api('codes',{id}))}
+
+async function doLogin(){await api('login',{user:$('#lu').value,pass:$('#lp').value});start()}
+$('#lp').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
+function start(){$('#login').style.display='none';$('#app').style.display='block';go(location.hash.slice(1)||'dash')}
+fetch('api.ashx',{method:'POST',body:new URLSearchParams({action:'me'})}).then(r=>r.json()).then(j=>j.ok?start():$('#login').style.display='block');
+</script>
+</body>
+</html>
